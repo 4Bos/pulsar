@@ -1,17 +1,10 @@
-import {Host} from "../hosts/host";
-import {TaskResult} from "../task";
+import {singleQuotedStr as quote} from '../bash';
+import {defineTask} from '../core/task';
+import {commandResult} from './command-result';
 
-export interface Options {
-    name: string;
-}
-
-export async function serviceRestart(host: Host, options: Options): Promise<TaskResult> {
-    const result = await host.command({
-        command: 'service ' + options.name + ' restart',
-    });
-
-    return {
-        changed: result.code === 0,
-        failed: result.code !== 0,
-    };
-}
+export const service = {
+    restart(name: string) {
+        return defineTask(`Restart ${name}`, async ({host, signal}) =>
+            commandResult(await host.command('service ' + quote(name) + ' restart', {signal})));
+    },
+};

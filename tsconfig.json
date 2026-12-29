@@ -1,13 +1,14 @@
 {
   "compilerOptions": {
-    "module": "commonjs",
-    "target": "ES6",
+    "module": "NodeNext",
+    "target": "ES2022",
     "strict": true
   },
   "exclude": [
     "node_modules"
   ],
   "include": [
-    "*.ts"
+    "src/**/*.ts",
+    "examples/**/*.ts"
   ]
 }

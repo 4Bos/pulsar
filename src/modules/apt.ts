@@ -1,49 +1,25 @@
-import {Host} from "../hosts/host";
-import {TaskResult} from "../task";
+import {singleQuotedStr as quote} from '../bash';
+import {defineTask} from '../core/task';
+import {result} from '../core/task-result';
+import {commandResult} from './command-result';
 
-export interface Options {
-    packages: string[];
-}
-
-export async function aptInstall(host: Host, options: Options): Promise<TaskResult> {
-    for (let i = 0; i < options.packages.length; i++) {
-        const pkg = options.packages[i];
-        let result = await host.command({
-            command: 'dpkg -l ' + pkg + ' | grep "^ii"',
+export const apt = {
+    install(packages: readonly string[]) {
+        return defineTask(`Install ${packages.join(', ')}`, async ({host, signal}) => {
+            let changed = false;
+            for (const name of packages) {
+                const check = () => host.command("dpkg-query -W -f='${Status}' -- " + quote(name), {signal});
+                const installed = async () => {
+                    const response = await check();
+                    return response.code === 0 && response.stdout.trim().endsWith(' ok installed');
+                };
+                if (await installed()) continue;
+                const response = await host.command('apt-get install -y -- ' + quote(name), {signal});
+                if (response.code !== 0) return commandResult(response);
+                if (!await installed()) return result.failed(new Error(`Package ${name} was not installed`));
+                changed = true;
+            }
+            return changed ? result.changed() : result.ok();
         });
-
-        if (result.code === 0) {
-            return {
-                changed: false,
-                failed: false,
-            };
-        }
-
-        result = await host.command({
-            command: 'apt-get install -y ' + pkg,
-        });
-
-        if (result.code !== 0) {
-            return {
-                changed: false,
-                failed: true,
-            };
-        }
-
-        result = await host.command({
-            command: 'dpkg -l ' + pkg + ' | grep "^ii"',
-        });
-
-        if (result.code !== 0) {
-            return {
-                changed: false,
-                failed: true,
-            };
-        }
-    }
-
-    return {
-        changed: true,
-        failed: false,
-    };
-}
+    },
+};

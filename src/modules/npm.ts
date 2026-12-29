@@ -1,69 +1,30 @@
-import {Host} from "../hosts/host";
-import {singleQuotedStr} from "../bash";
-import {TaskResult} from "../task";
+import {singleQuotedStr as quote} from '../bash';
+import {defineTask} from '../core/task';
+import {commandResult} from './command-result';
+import {result} from '../core/task-result';
 
 export interface InstallPackageOptions {
     name: string;
-    path?: string;
     version?: string;
     global?: boolean;
+    path?: string;
 }
 
 export const npm = {
-    installPackage: async (host: Host, nameOrOptions: InstallPackageOptions|string): Promise<TaskResult> => {
-        const options = typeof nameOrOptions === 'string' ? {name: nameOrOptions} : nameOrOptions;
-        let packageSpec = options.name;
-
-        if (options.version) {
-            packageSpec += '@' + options.version;
-        }
-
-        if (await checkIfPackageInstalled(host, options)) {
-            return {
-                changed: false,
-                failed: false,
-            };
-        }
-
-        const result = await exec(host, 'install ' + singleQuotedStr(packageSpec), options);
-
-        return {
-            changed: result.code === 0,
-            failed: result.code !== 0,
-        };
+    installPackage(options: InstallPackageOptions | string) {
+        const {name, version, global, path} = typeof options === 'string' ? {name: options} : options;
+        const spec = version ? name + '@' + version : name;
+        return defineTask(`Install npm package ${spec}`, async ({host, signal}) => {
+            const exec = (command: string) => host.command((global ? 'npm -g ' : 'npm ') + command, {
+                cwd: path, signal,
+            });
+            const list = await exec('list --depth=0 --json');
+            if (list.code !== 0 && !list.stdout.trim()) return commandResult(list);
+            const installed = JSON.parse(list.stdout).dependencies?.[name];
+            if (installed?.version && !installed.missing && (!version || installed.version === version)) {
+                return result.ok();
+            }
+            return commandResult(await exec('install -- ' + quote(spec)));
+        });
     },
 };
-
-async function exec(host: Host, command: string, options: InstallPackageOptions) {
-    let packageSpec = options.name;
-    let globalFlag = '';
-    let cd = '';
-
-    if (options.version) {
-        packageSpec += '@' + options.version;
-    }
-
-    if (options.global) {
-        globalFlag += ' -g'
-    }
-
-    if (options.path) {
-        cd = 'cd ' + singleQuotedStr(options.path) + ' && ';
-    }
-
-    return host.command({command: cd + 'npm' + globalFlag + ' ' + command});
-}
-
-async function checkIfPackageInstalled(host: Host, options: InstallPackageOptions) {
-    const result = await exec(host, 'list --json', options);
-    if (result.code !== 0) {
-        // TODO: throw error;
-    }
-
-    const listJson = JSON.parse(result.stdout);
-    if (listJson['dependencies'] && listJson['dependencies'][options.name]) {
-        return true;
-    }
-
-    return false;
-}

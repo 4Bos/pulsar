@@ -1,6 +1,6 @@
 import {GenericContainer, StartedTestContainer, Wait} from "testcontainers";
-import {afterAll, beforeAll} from "vitest";
-import {RemoteHost} from "./hosts/remote-host";
+import {afterAll, afterEach, beforeAll} from "vitest";
+import {RemoteHost} from './index';
 
 export function prepareHost(image?: string) {
     let startedContainer: StartedTestContainer | null = null;
@@ -23,7 +23,21 @@ export function prepareHost(image?: string) {
         await startedContainer?.stop();
     });
 
+    const hosts = new Set<RemoteHost>();
+    afterEach(async () => {
+        await Promise.all([...hosts].map(host => host.disconnect()));
+        hosts.clear();
+    });
+
     return function() {
-        return new RemoteHost('127.0.0.1', startedContainer?.getMappedPort(22) || 8000, 'root', '123456');
+        if (!startedContainer) throw new Error('SSH container is not running');
+        const host = new RemoteHost({
+            host: startedContainer.getHost(),
+            port: startedContainer.getMappedPort(22),
+            username: 'root',
+            password: '123456',
+        });
+        hosts.add(host);
+        return host;
     };
 }
